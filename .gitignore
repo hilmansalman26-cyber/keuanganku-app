@@ -1,0 +1,20 @@
+# Dependensi & hasil build
+node_modules
+dist
+dist-ssr
+*.local
+
+# File environment rahasia
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+
+# File sistem & editor
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+!.vscode/launch.json
+!.vscode/tasks.json
