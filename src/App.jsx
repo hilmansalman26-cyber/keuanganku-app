@@ -110,16 +110,22 @@ const CATEGORIES = {
 
 function BrandLogoK() {
   return (
-    <div className="w-10 h-10 rounded-2xl bg-[#6F8F76] text-white flex items-center justify-center shadow-sm border border-[#5B7962] shrink-0">
-      <svg viewBox="0 0 32 32" className="w-6 h-6" fill="none">
+    <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#75967A] to-[#4E6E56] text-white flex items-center justify-center shadow-sm border border-[#45624C] shrink-0">
+      <svg
+        viewBox="0 0 32 32"
+        width="24"
+        height="24"
+        className="w-6 h-6"
+        fill="none"
+      >
         <path
-          d="M9 7V25M23 7L12.5 16L23 25"
+          d="M9.5 7.5V24.5M22.5 8L12.5 16L22.5 24"
           stroke="currentColor"
           strokeWidth="3.2"
           strokeLinecap="round"
           strokeLinejoin="round"
         />
-        <circle cx="23.5" cy="16" r="2.2" fill="#DCE8DE" />
+        <circle cx="23.2" cy="16" r="2" fill="#E2F0E6" />
       </svg>
     </div>
   );
