@@ -171,6 +171,7 @@ export default function App() {
   const [showChangePin, setShowChangePin] = useState(false);
   const [newPinInput, setNewPinInput] = useState("");
   const [pinNotice, setPinNotice] = useState("");
+  const [txNotice, setTxNotice] = useState("");
 
   const [workspace, setWorkspace] = useState("personal");
   const [monthYear, setMonthYear] = useState(() => new Date().toISOString().slice(0, 7));
@@ -318,6 +319,7 @@ export default function App() {
 
     setSavingTx(true);
     setSyncError("");
+    setTxNotice("");
 
     try {
       await addDoc(collection(db, "transactions"), {
@@ -330,6 +332,8 @@ export default function App() {
       }
       setAmount("");
       setNote("");
+      setTxNotice("Transaksi tersimpan ke Firestore.");
+      setTimeout(() => setTxNotice(""), 2500);
     } catch (err) {
       console.error("Gagal menyimpan transaksi ke Firestore:", err);
       const localItem = { id: `local-${Date.now()}`, ...payload };
@@ -532,6 +536,12 @@ export default function App() {
           <div className="mb-3 px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-[11px] flex items-start gap-1.5">
             <AlertCircle size={14} className="shrink-0 mt-0.5" />
             <span>{syncError}</span>
+          </div>
+        )}
+
+        {txNotice && (
+          <div className="mb-3 px-3 py-2 rounded-xl bg-[#DCEBE0] text-[#28422F] text-xs flex items-center gap-1.5">
+            <CheckCircle2 size={14} /> {txNotice}
           </div>
         )}
 
