@@ -25,9 +25,11 @@ import {
   KeyRound,
   Delete,
   CheckCircle2,
+  AlertCircle,
 } from "lucide-react";
 
 const PIN_STORAGE_KEY = "keuanganku_pin_v1";
+const LOCAL_TX_STORAGE_KEY = "keuanganku_local_tx_v1";
 const DEFAULT_PIN = "123456";
 
 const INITIAL_TRANSACTIONS = [
@@ -110,22 +112,28 @@ const CATEGORIES = {
 
 function BrandLogoK() {
   return (
-    <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#75967A] to-[#4E6E56] text-white flex items-center justify-center shadow-sm border border-[#45624C] shrink-0">
+    <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-[#7CA083] via-[#5B7D62] to-[#3F5C46] text-white flex items-center justify-center shadow-md border border-[#3B5642] shrink-0 relative overflow-hidden">
       <svg
-        viewBox="0 0 32 32"
-        width="24"
-        height="24"
-        className="w-6 h-6"
+        viewBox="0 0 36 36"
+        width="26"
+        height="26"
+        className="w-6 h-6 relative z-10"
         fill="none"
       >
         <path
-          d="M9.5 7.5V24.5M22.5 8L12.5 16L22.5 24"
+          d="M9.5 7V29"
           stroke="currentColor"
-          strokeWidth="3.2"
+          strokeWidth="3.8"
+          strokeLinecap="round"
+        />
+        <path
+          d="M25.5 8L13.5 18L25.5 28"
+          stroke="currentColor"
+          strokeWidth="3.8"
           strokeLinecap="round"
           strokeLinejoin="round"
         />
-        <circle cx="23.2" cy="16" r="2" fill="#E2F0E6" />
+        <circle cx="26.5" cy="18" r="2.3" fill="#DCEEE1" />
       </svg>
     </div>
   );
@@ -168,7 +176,18 @@ export default function App() {
   const [monthYear, setMonthYear] = useState(() => new Date().toISOString().slice(0, 7));
   const [firestoreTx, setFirestoreTx] = useState([]);
   const [firestoreReady, setFirestoreReady] = useState(false);
-  const [localDemoTx, setLocalDemoTx] = useState(INITIAL_TRANSACTIONS);
+  const [syncError, setSyncError] = useState("");
+  const [savingTx, setSavingTx] = useState(false);
+
+  const [localDemoTx, setLocalDemoTx] = useState(() => {
+    if (typeof window === "undefined") return INITIAL_TRANSACTIONS;
+    try {
+      const saved = localStorage.getItem(LOCAL_TX_STORAGE_KEY);
+      return saved ? JSON.parse(saved) : INITIAL_TRANSACTIONS;
+    } catch {
+      return INITIAL_TRANSACTIONS;
+    }
+  });
 
   const [type, setType] = useState("expense");
   const [amount, setAmount] = useState("");
@@ -180,11 +199,20 @@ export default function App() {
   const [loadingAi, setLoadingAi] = useState(false);
 
   useEffect(() => {
+    try {
+      localStorage.setItem(LOCAL_TX_STORAGE_KEY, JSON.stringify(localDemoTx));
+    } catch {
+      // abaikan jika storage penuh
+    }
+  }, [localDemoTx]);
+
+  useEffect(() => {
     setCategory(CATEGORIES[workspace][type][0]);
     setAiAdvice("");
   }, [workspace, type]);
 
   useEffect(() => {
+    setSyncError("");
     try {
       const q = query(
         collection(db, "transactions"),
@@ -198,14 +226,18 @@ export default function App() {
           rows.sort((a, b) => (b.date || "").localeCompare(a.date || ""));
           setFirestoreTx(rows);
           setFirestoreReady(true);
+          setSyncError("");
         },
-        () => {
+        (err) => {
+          console.error("Firestore onSnapshot error:", err);
           setFirestoreReady(false);
+          setSyncError(`Firestore: ${err.code || err.message}`);
         }
       );
       return () => unsub();
-    } catch {
+    } catch (err) {
       setFirestoreReady(false);
+      setSyncError(err?.message || "Gagal inisialisasi Firestore");
     }
   }, [workspace, monthYear]);
 
@@ -213,7 +245,7 @@ export default function App() {
     if (firestoreReady) return firestoreTx;
     return localDemoTx
       .filter((t) => t.workspace === workspace && t.monthYear === monthYear)
-      .sort((a, b) => b.date.localeCompare(a.date));
+      .sort((a, b) => (b.date || "").localeCompare(a.date || ""));
   }, [firestoreReady, firestoreTx, localDemoTx, workspace, monthYear]);
 
   const summary = useMemo(() => {
@@ -267,42 +299,62 @@ export default function App() {
   const handleAddTransaction = async (e) => {
     e.preventDefault();
     const numAmount = Number(amount);
-    if (!numAmount || numAmount <= 0) return;
+    if (!numAmount || numAmount <= 0 || savingTx) return;
+
+    const cleanDate = date || new Date().toISOString().slice(0, 10);
+    const cleanMonthYear = cleanDate.slice(0, 7);
+    const cleanCategory = (category || "Lainnya").trim().slice(0, 50);
+    const cleanNote = (note.trim() || cleanCategory).slice(0, 200);
 
     const payload = {
       workspace,
       type,
       amount: numAmount,
-      category,
-      note: note.trim() || category,
-      date,
-      monthYear: date.slice(0, 7),
+      category: cleanCategory,
+      note: cleanNote,
+      date: cleanDate,
+      monthYear: cleanMonthYear,
     };
 
-    if (firestoreReady) {
-      try {
-        await addDoc(collection(db, "transactions"), {
-          ...payload,
-          createdAt: serverTimestamp(),
-        });
-      } catch {
-        setLocalDemoTx((prev) => [{ id: `local-${Date.now()}`, ...payload }, ...prev]);
-      }
-    } else {
-      setLocalDemoTx((prev) => [{ id: `local-${Date.now()}`, ...payload }, ...prev]);
-    }
+    setSavingTx(true);
+    setSyncError("");
 
-    setAmount("");
-    setNote("");
+    try {
+      await addDoc(collection(db, "transactions"), {
+        ...payload,
+        createdAt: serverTimestamp(),
+      });
+      setFirestoreReady(true);
+      if (cleanMonthYear !== monthYear) {
+        setMonthYear(cleanMonthYear);
+      }
+      setAmount("");
+      setNote("");
+    } catch (err) {
+      console.error("Gagal menyimpan transaksi ke Firestore:", err);
+      const localItem = { id: `local-${Date.now()}`, ...payload };
+      setLocalDemoTx((prev) => [localItem, ...prev]);
+      if (cleanMonthYear !== monthYear) {
+        setMonthYear(cleanMonthYear);
+      }
+      setAmount("");
+      setNote("");
+      setSyncError(
+        `Tersimpan lokal saja (Firestore ditolak: ${err.code || err.message}). Periksa Rules Firestore.`
+      );
+    } finally {
+      setSavingTx(false);
+    }
   };
 
   const handleDelete = async (id) => {
-    if (firestoreReady && !id.startsWith("local-")) {
+    if (!id.startsWith("local-")) {
       try {
         await deleteDoc(doc(db, "transactions", id));
         return;
-      } catch {
-        // fallback ke lokal
+      } catch (err) {
+        console.error("Gagal hapus di Firestore:", err);
+        setSyncError(`Gagal hapus di Firestore: ${err.code || err.message}`);
       }
     }
     setLocalDemoTx((prev) => prev.filter((item) => item.id !== id));
@@ -371,7 +423,7 @@ export default function App() {
   if (!isUnlocked) {
     return (
       <div className="min-h-screen bg-[#EDF3EE] text-slate-800 flex items-center justify-center p-4">
-        <div className="w-full max-w-xs bg-white/90 backdrop-blur rounded-3xl p-6 shadow-sm border border-[#D4E2D7] text-center">
+        <div className="w-full max-w-xs bg-white/95 backdrop-blur rounded-3xl p-6 shadow-sm border border-[#D4E2D7] text-center">
           <div className="flex justify-center mb-3">
             <BrandLogoK />
           </div>
@@ -475,6 +527,13 @@ export default function App() {
             </button>
           </div>
         </div>
+
+        {syncError && (
+          <div className="mb-3 px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-[11px] flex items-start gap-1.5">
+            <AlertCircle size={14} className="shrink-0 mt-0.5" />
+            <span>{syncError}</span>
+          </div>
+        )}
 
         {pinNotice && (
           <div className="mb-3 px-3 py-2 rounded-xl bg-[#DCEBE0] text-[#28422F] text-xs flex items-center gap-1.5">
@@ -686,9 +745,10 @@ export default function App() {
 
           <button
             type="submit"
-            className="w-full py-2.5 rounded-xl bg-[#5E7D65] hover:bg-[#4F6B55] text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition"
+            disabled={savingTx}
+            className="w-full py-2.5 rounded-xl bg-[#5E7D65] hover:bg-[#4F6B55] disabled:opacity-60 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition"
           >
-            <PlusCircle size={15} /> Simpan Transaksi
+            <PlusCircle size={15} /> {savingTx ? "Menyimpan..." : "Simpan Transaksi"}
           </button>
         </form>
 
